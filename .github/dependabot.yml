@@ -1,0 +1,41 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /photon_cruncher
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Los_Angeles
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+    # velopack is equality-pinned to 1.2.0 so it matches the Velopack CLI
+    # (vpk) installed by the release workflows. Ignoring version updates
+    # still allows security updates. tdt is only a lower bound (tdt>=0.7.3),
+    # not an exact pin for workflow tooling or the MATLAB-equivalence tests,
+    # so it is left eligible for version updates. No other manifest
+    # dependency is pinned for those reasons.
+    ignore:
+      - dependency-name: velopack
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Los_Angeles
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns:
+          - "*"
