@@ -27,6 +27,7 @@ jobs:
       version: ${{ steps.metadata.outputs.version }}
       archive_stem: ${{ steps.metadata.outputs.archive_stem }}
       velopack_version: ${{ steps.metadata.outputs.velopack_version }}
+      previous_tag: ${{ steps.previous.outputs.tag }}
 
     steps:
       - name: Check out repository
@@ -77,6 +78,18 @@ jobs:
             }
           fi
 
+      - name: Resolve previous stable release
+        id: previous
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CANDIDATE_VERSION: ${{ steps.metadata.outputs.version }}
+          BUILD_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.build_only }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous=$(python scripts/previous_stable_release.py)
+          echo "tag=$previous" >> "$GITHUB_OUTPUT"
+
   build-windows:
     timeout-minutes: 35
     name: Build Windows installer and feed
@@ -111,18 +124,17 @@ jobs:
           "channel=$channel" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Download previous Windows stable release
-        continue-on-error: true
+        if: ${{ needs.validate-source.outputs.previous_tag != '' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
+          PREVIOUS_TAG: ${{ needs.validate-source.outputs.previous_tag }}
+          CHANNEL: ${{ steps.metadata.outputs.channel }}
+        shell: bash
         run: |
-          New-Item -ItemType Directory -Path dist\velopack-releases -Force | Out-Null
-          vpk download github `
-            --outputDir dist\velopack-releases `
-            --channel "${{ steps.metadata.outputs.channel }}" `
-            --repoUrl "https://github.com/${{ github.repository }}" `
-            --token $env:GITHUB_TOKEN `
-            --pre false
+          set -euo pipefail
+          mkdir -p dist/velopack-releases
+          vpk download http --outputDir dist/velopack-releases --channel "$CHANNEL" \
+            --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$PREVIOUS_TAG/"
+          test -f "dist/velopack-releases/com.photoncruncher.app-${PREVIOUS_TAG#v}-$CHANNEL-full.nupkg"
 
       - name: Build Windows Velopack release
         env:
@@ -245,17 +257,17 @@ jobs:
           echo "MACOS_NOTARY_PROFILE=aurora-velopack" >> "$GITHUB_ENV"
 
       - name: Download previous macOS stable release
-        continue-on-error: true
+        if: ${{ needs.validate-source.outputs.previous_tag != '' }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PREVIOUS_TAG: ${{ needs.validate-source.outputs.previous_tag }}
+          CHANNEL: ${{ steps.metadata.outputs.channel }}
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p dist/velopack-releases
-          vpk download github \
-            --outputDir dist/velopack-releases \
-            --channel "${{ steps.metadata.outputs.channel }}" \
-            --repoUrl "https://github.com/${{ github.repository }}" \
-            --token "$GITHUB_TOKEN" \
-            --pre false
+          vpk download http --outputDir dist/velopack-releases --channel "$CHANNEL" \
+            --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$PREVIOUS_TAG/"
+          test -f "dist/velopack-releases/com.photoncruncher.app-${PREVIOUS_TAG#v}-$CHANNEL-full.nupkg"
 
       - name: Build signed and notarized macOS Velopack release
         env:

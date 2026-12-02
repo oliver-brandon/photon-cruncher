@@ -20,6 +20,11 @@ comparisons and a fresh output folder when older exports have no sidecars.
 
 ## Release verification
 
+For a pipeline check, dispatch **Publish stable desktop updates** with **build_only**
+checked. Verify-only builds can reuse the current stable version. Velopack seeds
+each channel from the newest strictly older stable tag, and the installer smoke
+test exercises the upgrade from v1.2.1. Publication requires a newer stable version.
+
 Before announcing the stable release, confirm:
 
 - Local regression, metadata and diff checks pass, including the frozen numeric

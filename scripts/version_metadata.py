@@ -82,7 +82,8 @@ def validate_repo(values: dict[str, str]) -> list[str]:
         PROJECT_ROOT / ".github" / "workflows" / "build-desktop-apps.yml": (
             "v*",
             "scripts/publish_stable_release.py",
-            "--pre false",
+            "scripts/previous_stable_release.py",
+            "releases/download/$PREVIOUS_TAG/",
             "MACOS_DEVELOPER_ID_APPLICATION_P12_BASE64",
             "scripts/smoke_stable_windows.ps1",
             "scripts/smoke_stable_macos.sh",
