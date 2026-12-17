@@ -88,8 +88,14 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="photon-packaged-smoke-") as temporary:
         root = Path(temporary)
         mat, block = write_synthetic_recordings(root)
+        conversion = run_cli(command, [
+            "convert", str(block), "--format", "h5", "--output-dir", str(root / "converted"),
+        ], root, "conversion")
+        h5 = Path(conversion["converted"][0]["path"])
+        if not h5.is_file() or h5.suffix != ".h5":
+            raise AssertionError(f"Missing converted HDF5 recording: {conversion}")
         config = {
-            "inputs": [str(mat), str(block)], "output_dir": str(root / "exports"),
+            "inputs": [str(mat), str(block), str(h5)], "output_dir": str(root / "exports"),
             "epocs": ["Cue_"], "channels": ["A_465"],
             "trial_filter": {"trial_numbers": [1, 3]},
             "processing": {"baseline_start": -2, "baseline_end": -0.5},
@@ -97,9 +103,9 @@ def main() -> None:
         }
         config_path = root / "config.json"
         config_path.write_text(json.dumps(config), encoding="utf-8")
-        inspected = run_cli(command, ["inspect", str(mat), str(block)], root, "inspect")
-        if len(inspected["sessions"]) != 2:
-            raise AssertionError(f"Expected two sessions: {inspected}")
+        inspected = run_cli(command, ["inspect", *config["inputs"]], root, "inspect")
+        if len(inspected["sessions"]) != 3:
+            raise AssertionError(f"Expected three sessions: {inspected}")
         for session in inspected["sessions"]:
             if "A_465" not in session["channels"] or "Cue_" not in session["epocs"]:
                 raise AssertionError(f"Missing expected channels or epoc: {session}")
@@ -107,8 +113,8 @@ def main() -> None:
         if not validated.get("valid"):
             raise AssertionError(f"Invalid configuration: {validated}")
         analyzed = run_cli(command, ["analyze", "--config", str(config_path)], root, "analysis")
-        if len(analyzed["results"]) != 2 or analyzed.get("errors"):
-            raise AssertionError(f"Expected two successful results: {analyzed}")
+        if len(analyzed["results"]) != 3 or analyzed.get("errors"):
+            raise AssertionError(f"Expected three successful results: {analyzed}")
         seen_sources = set()
         for result in analyzed["results"]:
             assert result["channel"] == "A_465" and result["trial_numbers"] == [1, 3]
@@ -129,8 +135,8 @@ def main() -> None:
             source = Path(manifest["source"]["path"]).resolve()
             assert source == Path(result["source_path"]).resolve()
             seen_sources.add(source)
-        assert seen_sources == {mat.resolve(), block.resolve()}
-        print("Packaged CLI verified: MAT and TDT inspect, config validation, analysis, CSV, figures and provenance.")
+        assert seen_sources == {mat.resolve(), block.resolve(), h5.resolve()}
+        print("CLI verified MAT, TDT, H5 conversion, inspection, analysis, CSV, figures and provenance.")
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ readme = { text = "Photon Cruncher Aurora analyzes fiber photometry recordings f
 dependencies = [
     "numpy>=1.25",
     "scipy>=1.11",
+    "h5py>=3.11",
     "PySide6>=6.6",
     "matplotlib>=3.8",
     "tdt>=0.7.3",
@@ -33,6 +34,7 @@ package-dir = { "photon_cruncher" = "." }
 packages = [
     "photon_cruncher",
     "photon_cruncher.analysis",
+    "photon_cruncher.conversion",
     "photon_cruncher.export",
     "photon_cruncher.gui_aurora",
     "photon_cruncher.io",

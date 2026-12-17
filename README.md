@@ -1,8 +1,9 @@
 # Photon Cruncher Aurora
 
 Photon Cruncher Aurora is a desktop application for fiber photometry analysis.
-It reads MATLAB exports and raw TDT blocks, aligns signals to events, lets you
-inspect trials, and exports plots and data with analysis provenance.
+It reads MATLAB exports, Photon Cruncher HDF5 recordings, and raw TDT blocks.
+You can align signals to events, inspect trials, and export plots and data
+with analysis provenance.
 
 ## Availability
 
@@ -73,14 +74,22 @@ boundary.
 
 ## Data Expectations
 
-The app accepts either:
+The app accepts the following recordings.
 
 * MATLAB `.mat` files with a top-level `data` struct produced by TDTbin2mat.
+* Photon Cruncher `.h5` / `.hdf5` recordings created by the converter.
 * TDT block folders that can be read by `tdt.read_block`.
 
 Streams should include the expected photometry stores such as `x405A`, `x465A`,
 `x560A`, `x405C`, `x465C`, or `x560C`. Epocs are read from the TDT `epocs`
 collection or the equivalent MATLAB export schema.
+
+## Convert recordings
+
+The **Convert** tab turns TDT tanks and blocks into MAT or HDF5 recordings,
+optionally splits two-animal recordings, and saves reusable conversion presets
+inside the app. The same conversion options are available through the CLI. See the
+[conversion guide](docs/conversion.md) for settings, file conventions, and examples.
 
 ## Command-Line Access Point
 
@@ -163,8 +172,8 @@ directly from the working tree using `.build-venv`. Use them for the fast local
 edit-and-test loop; release packaging remains a separate process.
 
 In the shell:
-- **File → Open MAT / TDT** uses native dialogs
-- **Data → Clear imports** (or **File → Clear All Imports**) removes every loaded MAT/TDT session and resets analysis and batch results without deleting exports, presets, or saved settings
+- **File** opens MAT/H5 recordings and TDT blocks through native dialogs
+- **Data → Clear imports** (or **File → Clear All Imports**) removes every loaded MAT, H5 or TDT session and resets analysis and batch results without deleting exports, presets, or saved settings
 - Analysis runs through the local API → `photon_cruncher.service`
 - Align exposes explicit channel controls, reactive processing updates, and separate CSV/figure exports
 - Named analysis presets can be saved, imported, exported, and applied in Align or Trial Explorer; edited settings are marked as **Custom**
@@ -212,7 +221,7 @@ the completed batch before importing a fresh one.
 
 For recordings with compatible behavior epocs, Photon Cruncher can add
 in-memory classified trial sources in Trial Explorer. These sources do not
-change the original `.mat` or TDT data. They label lever-aligned trials as
+change the original MAT, H5 or TDT data. They label lever-aligned trials as
 correct rewarded, correct not rewarded, incorrect rewarded, or incorrect not
 rewarded so you can quickly select trials by outcome type. Selected trial CSV
 exports include those trial labels in the row names.

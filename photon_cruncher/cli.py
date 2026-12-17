@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from pathlib import Path
@@ -55,6 +56,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "convert":
+            return convert_command(args)
         if args.command == "inspect":
             return inspect_command(args)
         if args.command == "validate-config":
@@ -78,6 +81,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=__version__)
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    convert_parser = subparsers.add_parser(
+        "convert", help="Convert TDT recordings or split MAT/HDF5 recordings."
+    )
+    convert_parser.add_argument("inputs", nargs="*", help="TDT blocks, tanks, MAT or HDF5 files")
+    convert_parser.add_argument("--output-dir", help="Destination folder")
+    convert_parser.add_argument("--summary-json", help="Write the JSON result to this path")
+    convert_parser.add_argument("--preset", help="Start with a saved conversion preset")
+    operations = convert_parser.add_mutually_exclusive_group()
+    operations.add_argument("--list-presets", action="store_true")
+    operations.add_argument("--save-preset", metavar="NAME")
+    operations.add_argument("--delete-preset", metavar="NAME")
+    convert_parser.add_argument("--format", choices=("mat", "h5"), default=None)
+    for key in ("streams", "streams-a", "streams-b", "streams-c", "epocs", "scalars", "snips", "remove-fi",
+                "remove-cameras", "remove-tick", "split", "dual-fiber", "swap-on-off"):
+        convert_parser.add_argument(
+            f"--{key}", action=argparse.BooleanOptionalAction, default=None
+        )
+    convert_parser.add_argument("--exclude-streams", nargs="*", default=None)
+    convert_parser.add_argument("--exclude-epocs", nargs="*", default=None)
+    convert_parser.add_argument("--ttl-side", choices=("auto", "A", "C"),
+                                help="PRL classification side for unsplit recordings")
+    convert_parser.add_argument("--sa-ttl-side", choices=("auto", "A", "B", "both"),
+                                help="PRL to self-administration TTLs on unsplit recordings (auto uses all available sides)")
+    convert_parser.add_argument("--task", choices=("prl", "self-admin", "vto"), default=None)
+    convert_parser.add_argument("--infusion", choices=("none", "prl", "prl-to-sa"), default=None)
 
     inspect_parser = subparsers.add_parser(
         "inspect", help="Inspect sessions, epocs, channels, and classified sources."
@@ -220,6 +249,71 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def convert_command(args: argparse.Namespace) -> int:
+    """Run the same validated conversion options used by the desktop tab."""
+    from photon_cruncher.conversion import ConversionOptions, convert_sources
+    from photon_cruncher.conversion.preferences import delete_preset, load_preferences, save_preset
+
+    if args.summary_json and Path(args.summary_json).expanduser().exists():
+        raise ConfigError("Summary JSON must use a new path")
+
+    if args.list_presets:
+        if args.inputs or args.output_dir or args.preset:
+            raise ConfigError("--list-presets cannot be combined with conversion inputs")
+        emit_summary({"ok": True, "presets": load_preferences()["presets"]}, args.summary_json, exclusive=True)
+        return EXIT_SUCCESS
+    if args.delete_preset:
+        if args.inputs or args.output_dir or args.preset:
+            raise ConfigError("--delete-preset cannot be combined with conversion inputs")
+        try:
+            delete_preset(args.delete_preset)
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from exc
+        emit_summary({"ok": True, "deleted_preset": args.delete_preset}, args.summary_json, exclusive=True)
+        return EXIT_SUCCESS
+
+    options = {}
+    if args.preset:
+        presets = load_preferences()["presets"]
+        if args.preset not in presets:
+            raise ConfigError(f"Conversion preset not found: {args.preset}")
+        options.update(presets[args.preset])
+    options.update({key: getattr(args, key) for key in ConversionOptions().to_dict()
+                    if getattr(args, key) is not None})
+    try:
+        parsed = ConversionOptions.from_dict(options)
+        if args.save_preset:
+            if args.inputs or args.output_dir:
+                raise ConfigError("--save-preset cannot be combined with conversion inputs")
+            save_preset(args.save_preset, parsed)
+            emit_summary({"ok": True, "saved_preset": args.save_preset,
+                          "options": parsed.to_dict()}, args.summary_json, exclusive=True)
+            return EXIT_SUCCESS
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
+    if not args.inputs or not args.output_dir:
+        raise ConfigError("Conversion requires input paths and --output-dir")
+    try:
+        parsed.validate_for_run()
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
+    if args.summary_json:
+        report = Path(args.summary_json).expanduser().resolve()
+        for raw in args.inputs:
+            source = Path(raw).expanduser().resolve()
+            if report == source or (source.is_dir() and source in report.parents):
+                raise ConfigError("Summary JSON must not replace or be inside an input")
+    # Some vendor readers print progress. Keep stdout as one JSON document.
+    with contextlib.redirect_stdout(sys.stderr):
+        result = convert_sources(args.inputs, args.output_dir, parsed)
+    result["ok"] = not result["errors"] and not result["cancelled"]
+    result["app_version"] = __version__
+    emit_summary(result, args.summary_json, exclusive=True)
+    if result["errors"] or result["cancelled"]:
+        return EXIT_RUNTIME_ERROR
+    return EXIT_SUCCESS if result["converted"] else EXIT_NO_ANALYSES
+
+
 def inspect_command(args: argparse.Namespace) -> int:
     summary: dict[str, Any] = {
         "ok": True,
@@ -283,7 +377,7 @@ def analyze_command(args: argparse.Namespace) -> int:
 
     input_paths = discover_input_paths(config["inputs"])
     if not input_paths:
-        raise InputError("No .mat files or TDT blocks were discovered.")
+        raise InputError("No MAT/HDF5 files or TDT blocks were discovered.")
 
     output_dir = Path(config["output_dir"] or ".").expanduser().resolve()
     export_csv = bool(config["exports"]["csv"])
@@ -403,13 +497,16 @@ def discover_input_paths(raw_inputs: Iterable[str | Path]) -> list[Path]:
         if not path.exists():
             raise InputError(f"Input path not found: {path}")
         if path.is_file():
-            if path.suffix.lower() != ".mat":
+            if path.suffix.lower() not in {".mat", ".h5", ".hdf5"}:
                 raise InputError(f"Unsupported file input: {path}")
             candidates = [path]
         elif is_tdt_block_path(path):
             candidates = [path]
         elif path.is_dir():
-            mats = sorted(candidate.resolve() for candidate in path.rglob("*.mat"))
+            mats = sorted(
+                candidate.resolve() for candidate in path.rglob("*")
+                if candidate.is_file() and candidate.suffix.lower() in {".mat", ".h5", ".hdf5"}
+            )
             blocks = [candidate.resolve() for candidate in discover_tdt_block_paths(path)]
             candidates = [*mats, *blocks]
         else:
@@ -792,12 +889,13 @@ def load_config(path: Path) -> dict[str, Any]:
     return data
 
 
-def emit_summary(summary: dict[str, Any], summary_json: str | None) -> None:
+def emit_summary(summary: dict[str, Any], summary_json: str | None, *, exclusive: bool = False) -> None:
     encoded = json.dumps(_json_safe(summary), indent=2) + "\n"
     if summary_json:
         path = Path(summary_json).expanduser()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(encoded, encoding="utf-8")
+        with path.open("x" if exclusive else "w", encoding="utf-8") as stream:
+            stream.write(encoded)
     sys.stdout.write(encoded)
 
 

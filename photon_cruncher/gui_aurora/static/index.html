@@ -13,6 +13,7 @@
       <symbol id="icon-align" viewBox="0 0 24 24"><path d="M2 12h4l2.5-6 4.4 13 3.1-9 2 2h4"/></symbol>
       <symbol id="icon-trials" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9.5h18M3 15h18M9 4v16"/></symbol>
       <symbol id="icon-batch" viewBox="0 0 24 24"><path d="m12 3 9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></symbol>
+      <symbol id="icon-convert" viewBox="0 0 24 24"><path d="M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4"/></symbol>
       <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></symbol>
       <symbol id="icon-epoc" viewBox="0 0 24 24"><path d="M5 20V4m0 .8c5.5-3.5 8.2 3.3 14-.1v9c-5.8 3.2-8.5-3.6-14 0"/></symbol>
       <symbol id="icon-tray" viewBox="0 0 24 24"><path d="M3 13.5 6.5 5h11l3.5 8.5V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 13h5l1.5 3h5l1.5-3h5"/></symbol>
@@ -53,6 +54,11 @@
             <span>Batch export</span>
             <kbd>4</kbd>
           </button>
+          <button class="nav-item" data-page="convert" type="button">
+            <svg class="symbol nav-ico" aria-hidden="true" focusable="false"><use href="#icon-convert"/></svg>
+            <span>Convert</span>
+            <kbd>5</kbd>
+          </button>
         </nav>
       </aside>
 
@@ -62,7 +68,7 @@
             <span class="session-icon"><svg class="symbol" aria-hidden="true" focusable="false"><use href="#icon-session"/></svg></span>
             <div>
               <div class="session-name" id="hudSession">No session</div>
-              <div class="session-detail" id="orbitMeta">Open a MAT file or TDT block</div>
+              <div class="session-detail" id="orbitMeta">Open a MAT/H5 file or TDT block</div>
             </div>
           </div>
           <div class="topbar-right">
@@ -76,6 +82,7 @@
           <button class="nav-item" data-page="align" type="button"><svg class="symbol nav-ico" aria-hidden="true" focusable="false"><use href="#icon-align"/></svg><span>Align</span></button>
           <button class="nav-item" data-page="trials" type="button"><svg class="symbol nav-ico" aria-hidden="true" focusable="false"><use href="#icon-trials"/></svg><span>Trials</span></button>
           <button class="nav-item" data-page="batch" type="button"><svg class="symbol nav-ico" aria-hidden="true" focusable="false"><use href="#icon-batch"/></svg><span>Batch</span></button>
+          <button class="nav-item" data-page="convert" type="button"><svg class="symbol nav-ico" aria-hidden="true" focusable="false"><use href="#icon-convert"/></svg><span>Convert</span></button>
         </nav>
 
         <main class="content">
@@ -87,17 +94,17 @@
 
                 <h1>Session intake</h1>
                 <p class="lede" id="dataLede">
-                  Open MATLAB exports or TDT recordings to begin.
+                  Open MAT/H5 files or TDT recordings to begin.
                 </p>
               </div>
               <div class="page-actions">
-                <button class="btn btn-primary" type="button" id="openSessionBtn">Open MAT files</button>
+                <button class="btn btn-primary" type="button" id="openSessionBtn">Open MAT/H5 files</button>
                 <button class="btn" type="button" id="openTdtBtn">Open TDT tanks</button>
                 <button class="btn" type="button" id="clearImportsBtn" disabled>Clear imports</button>
                 <input
                   id="matFileInput"
                   type="file"
-                  accept=".mat,application/octet-stream"
+                  accept=".mat,.h5,.hdf5,application/octet-stream"
                   multiple
                   hidden
                 />
@@ -112,7 +119,7 @@
                 <input
                   id="batchMatFileInput"
                   type="file"
-                  accept=".mat,application/octet-stream"
+                  accept=".mat,.h5,.hdf5,application/octet-stream"
                   multiple
                   hidden
                 />
@@ -170,7 +177,7 @@
                 <div class="card-title">Epocs & classified sources</div>
                 <div class="chip-cloud" id="epocChips"><span class="quiet">—</span></div>
                 <p class="quiet" style="margin-top: 14px" id="dataHint">
-                  Select one or more MAT files or TDT folders. A tank includes its nested blocks.
+                  Select one or more MAT/H5 files or TDT folders. A tank includes its nested blocks.
                 </p>
               </div>
             </div>
@@ -435,7 +442,7 @@
               <div>
 
                 <h1>Batch export</h1>
-                <p class="lede">Analyze and export selected epoc × channel combinations across many MAT files or TDT blocks.</p>
+                <p class="lede">Analyze and export selected epoc × channel combinations across many MAT/H5 files or TDT blocks.</p>
               </div>
               <div class="page-actions">
                 <button class="btn" type="button" id="abortBatch" disabled>Cancel</button>
@@ -446,7 +453,7 @@
               <div class="stack">
                 <div class="card">
                   <div class="card-title">Batch data sources</div>
-                  <p class="quiet" id="batchSessionDetail">Add MAT files, a mixed-data folder, or a TDT tank.</p>
+                  <p class="quiet" id="batchSessionDetail">Add MAT/H5 files, a mixed-data folder, or a TDT tank.</p>
                   <div class="inline-actions tight">
                     <button class="btn btn-sm" type="button" id="batchAddFiles">Add files</button>
                     <button class="btn btn-sm" type="button" id="batchAddFolder">Add folder</button>
@@ -572,11 +579,119 @@
               </div>
             </div>
           </section>
+
+          <!-- CONVERT -->
+          <section class="page hidden" id="page-convert" data-page="convert">
+            <div class="page-head">
+              <div>
+                <h1>Convert recordings</h1>
+                <p class="lede">Convert TDT blocks or existing recordings, split animals, and create task events.</p>
+              </div>
+              <div class="page-actions">
+                <button class="btn" type="button" id="convertCancel" disabled>Cancel</button>
+                <button class="btn btn-primary" type="button" id="convertStart" disabled>Convert</button>
+              </div>
+            </div>
+            <div class="convert-grid">
+              <div class="stack">
+                <div class="card">
+                  <div class="card-title">Recordings</div>
+                  <p class="quiet">Folders with TDT blocks use the raw blocks. Add MAT/H5 files separately.</p>
+                  <div class="inline-actions tight">
+                    <button class="btn btn-sm" type="button" id="convertAddTank">Add tanks or folders</button>
+                    <button class="btn btn-sm" type="button" id="convertAddFiles">Add MAT/H5 files</button>
+                    <button class="btn btn-sm" type="button" id="convertAddImports" hidden>Add from intake</button>
+                    <button class="btn btn-sm" type="button" id="convertClear">Clear</button>
+                  </div>
+                  <div id="convertSourceList" class="convert-source-list" aria-live="polite"><span class="quiet">No recordings added yet.</span></div>
+                </div>
+                <div class="card">
+                  <div class="card-title">Save converted files</div>
+                  <label class="field"><span>File format</span>
+                    <select id="convertFormat"><option value="mat">MAT (.mat)</option><option value="h5">HDF5 (.h5)</option></select>
+                  </label>
+                  <label class="field"><span>Destination</span>
+                    <div class="path-row"><input id="convertOutput" type="text" placeholder="Choose an output folder" /><button class="btn" type="button" id="convertChooseOutput">Choose folder…</button></div>
+                  </label>
+                  <p class="quiet">Original recordings are preserved. Existing output files are not overwritten.</p>
+                </div>
+                <div class="card">
+                  <div class="card-title">Data to include</div>
+                  <div class="convert-options">
+                    <label class="check"><input type="checkbox" id="convertStreams" checked /><span>Streams</span></label>
+                    <label class="check"><input type="checkbox" id="convertEpocs" checked /><span>Epocs</span></label>
+                    <label class="check"><input type="checkbox" id="convertSnips" /><span>Snippets</span></label>
+                    <label class="check"><input type="checkbox" id="convertScalars" /><span>Scalars</span></label>
+                  </div>
+                  <div class="convert-channels" role="group" aria-labelledby="convertChannelsLabel">
+                    <span id="convertChannelsLabel" class="quiet">Keep stream channels</span>
+                    <label class="check"><input type="checkbox" id="convertStreamsA" checked />A</label>
+                    <label class="check"><input type="checkbox" id="convertStreamsB" checked />B</label>
+                    <label class="check"><input type="checkbox" id="convertStreamsC" checked />C</label>
+                    <button type="button" id="convertAOnly" class="text-btn">A only</button>
+                  </div>
+                  <div class="convert-options">
+                    <label class="check"><input type="checkbox" id="convertRemoveFi" checked /><span>Remove Fi1r/Fi1d and Fi2r/Fi2d</span></label>
+                    <label class="check"><input type="checkbox" id="convertRemoveCameras" /><span>Remove camera epocs</span></label>
+                    <label class="check"><input type="checkbox" id="convertRemoveTick" /><span>Remove Tick epoc</span></label>
+                    <label class="check"><input type="checkbox" id="convertSwap" /><span>Use TTL offsets as onsets</span></label>
+                  </div>
+                  <label class="field"><span>Additional streams to exclude (comma separated)</span><input id="convertExcludeStreams" type="text" placeholder="Optional store names" /></label>
+                  <label class="field"><span>Additional epocs to exclude (comma separated)</span><input id="convertExcludeEpocs" type="text" placeholder="Optional epoc names" /></label>
+                </div>
+              </div>
+              <div class="stack">
+                <div class="card">
+                  <div class="card-title">Conversion preset</div>
+                  <label class="field"><span>Saved in Photon Cruncher</span><select id="convertPreset"><option value="">Custom</option></select></label>
+                  <div class="inline-actions tight">
+                    <button class="btn btn-sm" type="button" id="convertPresetSave">Save preset…</button>
+                    <button class="btn btn-sm" type="button" id="convertPresetDelete">Delete preset</button>
+                  </div>
+                </div>
+                <div class="card">
+                  <div class="card-title">Animals and events</div>
+                  <label class="check"><input type="checkbox" id="convertSplit" /><span>Split two animals into separate recordings</span></label>
+                  <label class="field" id="convertTaskField" hidden><span>Task and filename convention</span>
+                    <select id="convertTask"><option value="prl">PRL</option><option value="self-admin">Self-administration</option><option value="vto">VTO</option></select>
+                    <span class="quiet" id="convertNameHint"></span>
+                  </label>
+                  <label class="check"><input type="checkbox" id="convertDual" /><span>Dual-fiber recording</span></label>
+                  <p class="quiet" id="convertFiberHint" hidden></p>
+                  <label class="field"><span>Create task events</span>
+                    <select id="convertInfusion"><option value="none">Do not create events</option><option value="prl">PRL events</option><option value="prl-to-sa">PRL to self-administration</option></select>
+                  </label>
+                  <label class="field" id="convertTtlSideField"><span>PRL TTL side</span>
+                    <select id="convertTtlSide"><option value="auto">Auto-detect</option><option value="A">Side A (St1_/CL1_/IL1_/Pe1_)</option><option value="C">Side C (St2_/CL2_/IL2_/Pe2_)</option></select>
+                  </label>
+                  <label class="field" id="convertSaTtlSideField" hidden><span>Self-administration TTLs</span>
+                    <select id="convertSaTtlSide">
+                      <option value="auto">All available sides</option>
+                      <option value="both">A and B (require both)</option>
+                      <option value="A">A only (St1_ / IL1_ / CL1_)</option>
+                      <option value="B">B only (St2_ / IL2_ / CL2_)</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="card" id="convertProgress">
+                  <div class="card-title">Progress</div>
+                  <div class="field-label-row"><span class="chip" id="convertStatus" role="status" aria-live="polite">Ready</span><span class="quiet" id="convertDetail"></span><strong id="convertPct">0%</strong></div>
+                  <div class="progress"><div class="progress-bar" id="convertBar" style="width:0%"></div></div>
+                  <div id="convertError" role="alert" hidden></div>
+                </div>
+              </div>
+              <div class="card" id="convertReport" hidden>
+                <div class="card-title">Results</div>
+                <div class="table-wrap"><table class="table convert-results"><thead><tr><th>Result</th><th>Source</th><th>Details</th></tr></thead><tbody id="convertResults"></tbody></table></div>
+              </div>
+            </div>
+          </section>
         </main>
       </div>
     </div>
 
     <script src="js/plots.js"></script>
+    <script src="js/conversion.js"></script>
     <script src="js/app.js"></script>
   </body>
 </html>
