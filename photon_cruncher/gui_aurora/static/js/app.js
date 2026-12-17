@@ -80,7 +80,7 @@
   let alignMatrixController = null;
   let trialMatrixController = null;
 
-  const workspaces = ["data", "align", "trials", "batch"];
+  const workspaces = ["data", "align", "trials", "batch", "convert"];
 
   function $(id) {
     return document.getElementById(id);
@@ -750,6 +750,7 @@
     if (state.view === "align") renderAlign();
     if (state.view === "trials") renderTrials();
     if (state.view === "batch") renderBatchPage();
+    if (state.view === "convert") window.AuroraConversion.refresh();
     if (state.view === "data") renderDataPage();
   }
 
@@ -1170,7 +1171,7 @@
 
     $("hudSession").textContent = "No session";
     $("orbitName").textContent = "No session open";
-    $("orbitMeta").textContent = "Open a MAT file or TDT block";
+    $("orbitMeta").textContent = "Open a MAT/H5 file or TDT block";
     $("hudTrials").textContent = "—";
     $("statDuration").textContent = "—";
     $("statChannels").textContent = "—";
@@ -2762,7 +2763,7 @@
     const page = $("page-data");
     if (page) page.classList.toggle("empty-mode", !hasSession());
     if (hasSession()) {
-      openBtn.textContent = "Add MAT files";
+      openBtn.textContent = "Add MAT/H5 files";
       $("dataHint").textContent =
         `Use ${isMac ? "⌘" : "Ctrl"}-click to select multiple files or folders. Select an imported session to analyze it.`;
       $("dataLede").textContent =
@@ -2770,11 +2771,11 @@
           ? `${state.sources.length} recordings imported. Select a recording below to continue.`
           : "Session ready. Continue to Align to review the event response.";
     } else {
-      openBtn.textContent = "Open MAT files";
+      openBtn.textContent = "Open MAT/H5 files";
       $("dataHint").textContent =
-        "Multi-select MAT files or TDT tank/block folders. A tank expands to every nested block.";
+        "Multi-select MAT/H5 files or TDT tank/block folders. A tank expands to every nested block.";
       $("dataLede").textContent =
-        "Open MATLAB exports or TDT recordings to begin.";
+        "Open MAT, H5 or TDT recordings to begin.";
     }
     if (clearBtn) {
       clearBtn.disabled = !state.sources.length || state.batchRunning;
@@ -2884,7 +2885,7 @@
       row.appendChild(cell);
       body.appendChild(row);
       $("batchSessionDetail").textContent =
-        "Add MAT files, a mixed-data folder, or a TDT tank.";
+        "Add MAT/H5 files, a mixed-data folder, or a TDT tank.";
       $("mChannels").textContent = "—";
       $("mTrials").textContent = "—";
       $("mEpoc").textContent = "—";
@@ -3210,7 +3211,7 @@
       return;
     }
     const raw = prompt(
-      "Path(s) to MAT file or TDT block (comma or newline separated):",
+      "Path(s) to MAT/H5 file or TDT block (comma or newline separated):",
       ""
     );
     if (!raw) return;
@@ -3307,6 +3308,7 @@
   }
 
   function onShellReady() {
+    window.AuroraConversion.init();
     document.body.classList.add("shell-mode");
     if (window.auroraBridge?.savedExportDir) {
       bridgeCall("savedExportDir")
@@ -3342,7 +3344,7 @@
       try {
         toast(files.length === 1 ? "uploading…" : `uploading ${files.length} files…`);
         const paths = await uploadBrowserFiles(files);
-        if (!paths.length) throw new Error("No MAT files were found in the upload.");
+        if (!paths.length) throw new Error("No MAT/H5 files were found in the upload.");
         await openManyPaths(paths);
       } catch (e) {
         toast(String(e.message || e));
@@ -3383,7 +3385,7 @@
     });
     window.addEventListener("keydown", (e) => {
       if (e.metaKey || e.ctrlKey) {
-        const map = { "1": "data", "2": "align", "3": "trials", "4": "batch" };
+        const map = { "1": "data", "2": "align", "3": "trials", "4": "batch", "5": "convert" };
         if (map[e.key]) {
           e.preventDefault();
           showView(map[e.key]);
@@ -3419,6 +3421,7 @@
     window.Aurora = {
       ready: true,
       showView,
+      bridgeCall,
       toast,
       onShellMessage,
       onShellReady,

@@ -61,17 +61,17 @@ class ChannelInfo:
 
 
 def open_session(path: str | Path) -> PhotometrySession:
-    """Load a MAT file or TDT block into a PhotometrySession."""
+    """Load a MAT/H5 recording or TDT block into a PhotometrySession."""
     return load_session(Path(path))
 
 
 def discover_data_sources(folder: str | Path) -> list[Path]:
-    """Find MAT exports and TDT blocks below ``folder``."""
+    """Find MAT/H5 exports and TDT blocks below ``folder``."""
     root = Path(folder).expanduser()
     if not root.is_dir():
         raise ValueError(f"Data folder not found: {root}")
     paths = sorted(
-        path for path in root.rglob("*") if path.is_file() and path.suffix.lower() == ".mat"
+        path for path in root.rglob("*") if path.suffix.lower() in {".mat", ".h5", ".hdf5"} and path.is_file()
     )
     paths.extend(discover_tdt_block_paths(root))
     return list(dict.fromkeys(path.resolve() for path in paths))

@@ -21,6 +21,9 @@ from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
 from photon_cruncher import __version__
+from photon_cruncher.conversion import ConversionOptions, convert_sources
+from photon_cruncher.conversion.preferences import load_preferences, save_preferences
+from photon_cruncher.gui_aurora.batch_jobs import BatchJobManager
 from photon_cruncher.gui_aurora.server import serve_in_background
 from photon_cruncher.io.loader import discover_tdt_block_paths, is_tdt_block_path
 from photon_cruncher.product import aurora_app_title
@@ -35,6 +38,7 @@ from photon_cruncher.updates import (
 
 
 WINDOW_GEOMETRY_KEY = "window/geometry"
+RECORDING_FILTER = "Photon Cruncher recordings (*.mat *.h5 *.hdf5);;All files (*)"
 
 LEGACY_PROCESSING_KEYS = {
     "trange_start": "processing/trange_start",
@@ -136,14 +140,86 @@ class AuroraBridge(QtCore.QObject):
         super().__init__(window)
         self._window = window
 
+        self.conversions = BatchJobManager(max_jobs=1, label="conversion")
+        self.last_conversion = ""
+
+    @QtCore.Slot(result=str)
+    def selectConversionFiles(self) -> str:
+        return self.selectMatFiles()
+
+    @QtCore.Slot(result=str)
+    def selectConversionFolders(self) -> str:
+        paths = _pick_directories(self._window, "Choose TDT tanks, blocks or recording folders")
+        return json.dumps(paths)
+
+    @QtCore.Slot(str, result=str)
+    def chooseConversionFolder(self, initial: str) -> str:
+        return QtWidgets.QFileDialog.getExistingDirectory(
+            self._window, "Choose folder", initial or str(Path.home())
+        )
+
+    @QtCore.Slot(result=str)
+    def conversionSettings(self) -> str:
+        try:
+            return json.dumps({"ok": True, **load_preferences(), "job_id": self.last_conversion})
+        except (ValueError, OSError) as exc:
+            return json.dumps({"ok": False, "error": str(exc)})
+
+    @QtCore.Slot(str, result=str)
+    def saveConversionSettings(self, payload: str) -> str:
+        try:
+            return json.dumps({"ok": True, **save_preferences(json.loads(payload))})
+        except (ValueError, OSError) as exc:
+            return json.dumps({"ok": False, "error": str(exc)})
+
+    @QtCore.Slot(str, result=str)
+    def startConversion(self, payload: str) -> str:
+        try:
+            body = json.loads(payload)
+            paths = body["paths"]
+            output = body["output_dir"]
+            if not isinstance(paths, list) or not paths or not all(
+                isinstance(path, str) and path.strip() for path in paths
+            ):
+                raise ValueError("Choose a tank, block or recording to convert.")
+            if not isinstance(output, str) or not output.strip():
+                raise ValueError("Choose an output folder.")
+            options = ConversionOptions.from_dict(body["options"])
+            options.validate_for_run()
+
+            def run(cancel, progress):
+                return convert_sources(
+                    paths, output, options, cancel_requested=cancel, progress_callback=progress
+                )
+
+            job = self.conversions.start(run)
+            self.last_conversion = job["id"]
+            return json.dumps({"ok": True, "job": job})
+        except (KeyError, TypeError, ValueError, RuntimeError) as exc:
+            return json.dumps({"ok": False, "error": str(exc)})
+
+    @QtCore.Slot(str, result=str)
+    def conversionStatus(self, job_id: str) -> str:
+        try:
+            return json.dumps({"ok": True, "job": self.conversions.snapshot(job_id)})
+        except KeyError as exc:
+            return json.dumps({"ok": False, "error": str(exc)})
+
+    @QtCore.Slot(str, result=str)
+    def cancelConversion(self, job_id: str) -> str:
+        try:
+            return json.dumps({"ok": True, "job": self.conversions.cancel(job_id)})
+        except KeyError as exc:
+            return json.dumps({"ok": False, "error": str(exc)})
+
     @QtCore.Slot(result=str)
     def openMatDialog(self) -> str:
         """Multi-select MAT files. Returns JSON list of paths (may be empty)."""
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
             self._window,
-            "Open MATLAB photometry exports",
+            "Open MAT or HDF5 recordings",
             "",
-            "MATLAB (*.mat);;All files (*)",
+            RECORDING_FILTER,
         )
         return json.dumps(paths)
 
@@ -151,9 +227,9 @@ class AuroraBridge(QtCore.QObject):
     def selectMatFiles(self) -> str:
         paths, _ = QtWidgets.QFileDialog.getOpenFileNames(
             self._window,
-            "Add MATLAB photometry exports",
+            "Add MAT or HDF5 recordings",
             "",
-            "MATLAB (*.mat);;All files (*)",
+            RECORDING_FILTER,
         )
         return json.dumps(paths)
 
@@ -161,7 +237,7 @@ class AuroraBridge(QtCore.QObject):
     def selectDataFolder(self) -> str:
         folder = QtWidgets.QFileDialog.getExistingDirectory(
             self._window,
-            "Add folder containing MAT files or TDT blocks",
+            "Add folder containing MAT/H5 files or TDT blocks",
             "",
         )
         if not folder:
@@ -615,7 +691,7 @@ class AuroraShellWindow(QtWidgets.QMainWindow):
             )
 
         file_menu = menu.addMenu("&File")
-        open_mat = file_menu.addAction("Open MAT Files…")
+        open_mat = file_menu.addAction("Open MAT or H5 Files…")
         open_mat.setShortcut(QtGui.QKeySequence.StandardKey.Open)
         open_mat.triggered.connect(self.open_mat_file)
 
@@ -638,7 +714,7 @@ class AuroraShellWindow(QtWidgets.QMainWindow):
         file_menu.addSeparator()
         quit_action = file_menu.addAction("Quit")
         quit_action.setShortcut(QtGui.QKeySequence.StandardKey.Quit)
-        quit_action.triggered.connect(QtWidgets.QApplication.instance().quit)
+        quit_action.triggered.connect(self.close)
 
         view_menu = menu.addMenu("&View")
         reload_action = view_menu.addAction("Reload UI")
@@ -649,6 +725,7 @@ class AuroraShellWindow(QtWidgets.QMainWindow):
             ("Align", "align"),
             ("Trial Explorer", "trials"),
             ("Batch Export", "batch"),
+            ("Convert Recordings", "convert"),
         ):
             action = view_menu.addAction(name)
             action.triggered.connect(lambda _=False, p=page: self._goto_page(p))
@@ -1098,6 +1175,14 @@ class AuroraShellWindow(QtWidgets.QMainWindow):
         )
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:  # noqa: N802
+        job_id = self._bridge.last_conversion
+        if job_id and self._bridge.conversions.snapshot(job_id)["status"] in {
+            "queued", "running", "cancelling"
+        }:
+            event.ignore()
+            self._status.showMessage("Wait for conversion to finish or cancel it in Convert.", 6000)
+            self._goto_page("convert")
+            return
         save_window_geometry(self)
         try:
             self._httpd.shutdown()

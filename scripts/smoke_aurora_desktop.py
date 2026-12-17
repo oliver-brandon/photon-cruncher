@@ -13,6 +13,7 @@ import numpy as np
 from PySide6 import QtCore, QtTest, QtWidgets
 from scipy.io import savemat
 
+from photon_cruncher.conversion import preferences
 from photon_cruncher.gui_aurora.shell import AuroraShellWindow
 
 
@@ -35,6 +36,9 @@ def main(output: Path) -> None:
         app = QtWidgets.QApplication([])
         app.setOrganizationName("PhotonCruncher")
         app.setApplicationName("Aurora desktop smoke")
+        # The desktop and CLI normally share a named native settings store.
+        # Keep this standalone smoke process on its own isolated INI store.
+        preferences._settings = QtCore.QSettings
         recording = temp / "synthetic.mat"
         fs = 100.0
         t = np.arange(10000) / fs
@@ -47,6 +51,11 @@ def main(output: Path) -> None:
         }})
         QtWidgets.QFileDialog.getOpenFileNames = staticmethod(
             lambda *args, **kwargs: ([str(recording)], "MATLAB (*.mat)")
+        )
+        destination = temp / "Converted files"
+        destination.mkdir()
+        QtWidgets.QFileDialog.getExistingDirectory = staticmethod(
+            lambda *args, **kwargs: str(destination)
         )
 
         window = AuroraShellWindow()
@@ -141,6 +150,27 @@ def main(output: Path) -> None:
             if state["railVisible"] or state["scroll"]:
                 raise AssertionError(f"Incorrect compact layout: {state}")
             capture("compact.png")
+            javascript("document.querySelector('[data-page=convert]').click()")
+            javascript("document.getElementById('convertAddImports').click()")
+            javascript("document.getElementById('convertChooseOutput').click()")
+            wait_until(
+                lambda: javascript("!document.getElementById('convertStart').disabled"),
+                "conversion destination",
+            )
+            javascript("""(() => {
+                const format = document.getElementById('convertFormat');
+                format.value = 'h5';
+                format.dispatchEvent(new Event('change'));
+                document.getElementById('convertStart').click();
+            })()""")
+            wait_until(
+                lambda: javascript("!!document.querySelector('#convertResults button')"),
+                "H5 output available in Align",
+            )
+            assert (destination / "synthetic.h5").is_file()
+            assert preferences.load_preferences()["output_dir"] == str(destination)
+            assert not inspect()["scroll"]
+            capture("conversion.png")
             print(f"Desktop smoke passed: {state}")
         finally:
             window.close()

@@ -31,7 +31,8 @@ class BatchJob:
 
 
 class BatchJobManager:
-    def __init__(self, *, max_jobs: int = 20) -> None:
+    def __init__(self, *, max_jobs: int = 20, label: str = "batch export") -> None:
+        self._label = label
         self._max_jobs = max(1, int(max_jobs))
         self._lock = threading.Lock()
         self._jobs: OrderedDict[str, BatchJob] = OrderedDict()
@@ -43,7 +44,7 @@ class BatchJobManager:
                 existing.status in {"queued", "running", "cancelling"}
                 for existing in self._jobs.values()
             ):
-                raise RuntimeError("A batch export is already running.")
+                raise RuntimeError(f"A {self._label} is already running.")
             self._jobs[job.job_id] = job
             self._trim_locked()
         thread = threading.Thread(
@@ -70,7 +71,7 @@ class BatchJobManager:
             job.cancel_event.set()
             if job.status in {"queued", "running"}:
                 job.status = "cancelling"
-                job.detail = "Cancelling after the current analysis step"
+                job.detail = "Cancelling after the current step"
                 job.updated_at = time.time()
             return self._snapshot_locked(job)
 
@@ -105,7 +106,7 @@ class BatchJobManager:
                 job.finished_event.set()
                 return
             job.status = "running"
-            job.detail = "Starting batch export"
+            job.detail = f"Starting {self._label}"
             job.updated_at = time.time()
 
         def progress(completed: int, total: int, detail: str) -> None:
@@ -124,17 +125,17 @@ class BatchJobManager:
                 job.result = result
                 if job.cancel_event.is_set():
                     job.status = "cancelled"
-                    job.detail = "Batch export cancelled"
+                    job.detail = f"{self._label.capitalize()} cancelled"
                 else:
                     job.status = "completed"
                     job.progress = 100
-                    job.detail = "Batch export complete"
+                    job.detail = f"{self._label.capitalize()} complete"
                 job.updated_at = time.time()
         except Exception as exc:  # noqa: BLE001 - job boundary
             with self._lock:
                 job.status = "failed"
                 job.error = str(exc)
-                job.detail = "Batch export failed"
+                job.detail = f"{self._label.capitalize()} failed"
                 job.updated_at = time.time()
         finally:
             job.finished_event.set()

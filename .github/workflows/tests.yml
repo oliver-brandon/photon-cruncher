@@ -52,6 +52,7 @@ jobs:
         run: |
           python -m compileall -q photon_cruncher scripts
           node --check photon_cruncher/gui_aurora/static/js/app.js
+          node --check photon_cruncher/gui_aurora/static/js/conversion.js
           node --check photon_cruncher/gui_aurora/static/js/plots.js
           python scripts/version_metadata.py --check
       - name: Check patch whitespace
