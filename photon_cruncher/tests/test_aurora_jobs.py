@@ -9,8 +9,25 @@ from unittest import mock
 
 import numpy as np
 
-from photon_cruncher.gui_aurora.batch_jobs import BatchJobManager
+from photon_cruncher.gui_aurora.batch_jobs import BatchJobManager, ConversionJobManager
 from photon_cruncher.gui_aurora.session_store import SessionStore
+
+
+class ConversionJobTests(unittest.TestCase):
+    def test_failed_partial_skipped_and_successful_runs(self):
+        manager = ConversionJobManager()
+        error = {"source": "bad.mat", "reason": "Invalid filename"}
+        for successes, failures, skips, status, percent in (
+            (0, 1, 0, "failed", 0), (1, 1, 0, "partial", 50),
+            (0, 0, 1, "skipped", 0), (1, 0, 0, "completed", 100),
+        ):
+            result = {"converted": [{}] * successes, "errors": [error] * failures, "skipped": [{}] * skips}
+            job = manager.start(lambda cancel, progress: result)
+            done = manager.wait(job["id"], timeout=5)
+            self.assertEqual(done["status"], status)
+            self.assertEqual(done["progress"], percent)
+            self.assertEqual(done["error"], error["reason"] if failures else "")
+            self.assertEqual(done["result"], result)
 
 
 class SessionStoreTests(unittest.TestCase):

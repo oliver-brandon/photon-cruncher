@@ -23,7 +23,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from photon_cruncher import __version__
 from photon_cruncher.conversion import ConversionOptions, convert_sources
 from photon_cruncher.conversion.preferences import load_preferences, save_preferences
-from photon_cruncher.gui_aurora.batch_jobs import BatchJobManager
+from photon_cruncher.gui_aurora.batch_jobs import ConversionJobManager
 from photon_cruncher.gui_aurora.server import serve_in_background
 from photon_cruncher.io.loader import discover_tdt_block_paths, is_tdt_block_path
 from photon_cruncher.product import aurora_app_title
@@ -140,7 +140,7 @@ class AuroraBridge(QtCore.QObject):
         super().__init__(window)
         self._window = window
 
-        self.conversions = BatchJobManager(max_jobs=1, label="conversion")
+        self.conversions = ConversionJobManager()
         self.last_conversion = ""
 
     @QtCore.Slot(result=str)

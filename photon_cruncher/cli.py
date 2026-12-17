@@ -94,17 +94,19 @@ def build_parser() -> argparse.ArgumentParser:
     operations.add_argument("--save-preset", metavar="NAME")
     operations.add_argument("--delete-preset", metavar="NAME")
     convert_parser.add_argument("--format", choices=("mat", "h5"), default=None)
-    for key in ("streams", "epocs", "scalars", "snips", "remove-fi",
+    for key in ("streams", "streams-a", "streams-b", "streams-c", "epocs", "scalars", "snips", "remove-fi",
                 "remove-cameras", "remove-tick", "split", "dual-fiber", "swap-on-off"):
         convert_parser.add_argument(
             f"--{key}", action=argparse.BooleanOptionalAction, default=None
         )
     convert_parser.add_argument("--exclude-streams", nargs="*", default=None)
     convert_parser.add_argument("--exclude-epocs", nargs="*", default=None)
-    convert_parser.add_argument("--ttl-side", choices=("auto", "A", "C"), default=None)
+    convert_parser.add_argument("--ttl-side", choices=("auto", "A", "C"),
+                                help="PRL classification side for unsplit recordings")
+    convert_parser.add_argument("--sa-ttl-side", choices=("auto", "A", "B", "both"),
+                                help="PRL to self-administration TTLs on unsplit recordings (auto uses all available sides)")
     convert_parser.add_argument("--task", choices=("prl", "self-admin", "vto"), default=None)
-    convert_parser.add_argument("--infusion", choices=("none", "prl", "wheel", "wd", "prl-to-sa"), default=None)
-    convert_parser.add_argument("--timestamps-dir", default=None)
+    convert_parser.add_argument("--infusion", choices=("none", "prl", "prl-to-sa"), default=None)
 
     inspect_parser = subparsers.add_parser(
         "inspect", help="Inspect sessions, epocs, channels, and classified sources."

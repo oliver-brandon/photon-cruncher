@@ -35,6 +35,16 @@ def _name(value: Any) -> str:
     return name
 
 
+def _saved_options(values: dict) -> dict:
+    """Retire the old event creators without invalidating the user's other settings."""
+    if isinstance(values, dict):
+        values = values.copy()
+        values.pop("timestamps_dir", None)
+        if values.get("infusion") in ("wheel", "wd"):
+            values["infusion"] = "none"
+    return ConversionOptions.from_dict(values).to_dict()
+
+
 def _decode(settings: QSettings) -> dict:
     raw = settings.value(_KEY, "")
     defaults = ConversionOptions.from_dict({}).to_dict()
@@ -45,10 +55,10 @@ def _decode(settings: QSettings) -> dict:
         if not isinstance(data, dict) or not isinstance(data.get("presets"), dict):
             raise ValueError("Expected an object with presets.")
         presets = {
-            _name(name): ConversionOptions.from_dict(options).to_dict()
+            _name(name): _saved_options(options)
             for name, options in data["presets"].items()
         }
-        options = ConversionOptions.from_dict(data.get("options", {})).to_dict()
+        options = _saved_options(data.get("options", {}))
         selected = data.get("selected", "")
         output_dir = data.get("output_dir", "")
         if not isinstance(selected, str) or not isinstance(output_dir, str):

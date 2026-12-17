@@ -43,6 +43,44 @@ class ConversionRunnerTests(unittest.TestCase):
         self.out = self.root / "out"
         write_recording(self.source, _paired(), "mat")
 
+    def test_stream_group_filters_combine_with_manual_exclusions_and_keep_both_ttls(self):
+        data = _paired()
+        for name in ("x405B", "x465B", "x560B", "x590B", "AuxC"):
+            data["streams"][name] = data["streams"]["x405A"]
+        write_recording(self.source, data, "mat")
+        for fmt in ("h5", "mat"):
+            options = ConversionOptions(
+                format=fmt, streams_b=False, streams_c=False, exclude_streams=("Aux",),
+                exclude_epocs=("IL2_",), infusion="prl-to-sa", sa_ttl_side="both",
+            )
+            report = convert_sources(self.source, self.out, options)
+            self.assertEqual(len(report["converted"]), 1, report)
+            output = read_recording(report["converted"][0]["path"])
+            self.assertEqual(set(output["streams"]), {"x405A", "x465A", "AuxC"})
+            self.assertNotIn("IL2_", output["epocs"])
+            for key, value in (("aRL_", 15), ("bRL_", 27)):
+                np.testing.assert_equal(np.ravel(output["epocs"][key]["onset"]), [value])
+            removed = json.loads(output["photonConversion"])["removed"]["streams"]
+            self.assertTrue({"x405B", "x590B", "x560C", "Aux"}.issubset(removed))
+
+    def test_keep_only_c_uses_c_for_prl_classification(self):
+        options = ConversionOptions(streams_a=False, streams_b=False, infusion="prl")
+        report = convert_sources(self.source, self.out, options)
+        output = read_recording(report["converted"][0]["path"])
+        self.assertEqual(set(output["streams"]), {"x405C", "x560C", "Aux"})
+        self.assertIn("cNoRewC", output["epocs"])
+        self.assertNotIn("cNoRewA", output["epocs"])
+
+    def test_split_self_administration_separates_a_and_b(self):
+        options = ConversionOptions(split=True, infusion="prl-to-sa", swap_on_off=True)
+        report = convert_sources(self.source, self.out, options)
+        self.assertEqual([r["side"] for r in report["converted"]], ["A", "C"])
+        a, c = (read_recording(r["path"])["epocs"] for r in report["converted"])
+        self.assertNotIn("bRw_", a)
+        self.assertNotIn("aRw_", c)
+        np.testing.assert_equal(np.ravel(a["aRL_"]["onset"]), [15.5])
+        np.testing.assert_equal(np.ravel(c["bRL_"]["onset"]), [27.5])
+
     def test_one_read_split_derive_swap_filter_then_round_trip(self):
         original = self.source.read_bytes()
         options = ConversionOptions(
@@ -152,7 +190,7 @@ class ConversionRunnerTests(unittest.TestCase):
 
     def test_empty_outputs_and_incompatible_settings_are_rejected(self):
         for settings in (dict(streams=False, epocs=False), dict(epocs=False, swap_on_off=True),
-                         dict(split=True, infusion="prl", task="vto"), dict(infusion="wd")):
+                         dict(split=True, infusion="prl", task="vto"), dict(sa_ttl_side="C")):
             with self.subTest(settings=settings), self.assertRaises(ValueError):
                 convert_sources(self.source, self.out, ConversionOptions(**settings))
         result = convert_sources(self.source, self.out, ConversionOptions(streams=False, epocs=False, snips=True))

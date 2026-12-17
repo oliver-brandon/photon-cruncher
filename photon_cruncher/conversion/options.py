@@ -9,6 +9,9 @@ from dataclasses import asdict, dataclass, fields
 class ConversionOptions:
     format: str = "mat"
     streams: bool = True
+    streams_a: bool = True
+    streams_b: bool = True
+    streams_c: bool = True
     epocs: bool = True
     scalars: bool = False
     snips: bool = False
@@ -22,8 +25,8 @@ class ConversionOptions:
     dual_fiber: bool = False
     infusion: str = "none"
     ttl_side: str = "auto"
+    sa_ttl_side: str = "auto"
     swap_on_off: bool = False
-    timestamps_dir: str = ""
 
     def __post_init__(self) -> None:
         for field in fields(self):
@@ -31,14 +34,13 @@ class ConversionOptions:
                 raise ValueError(f"{field.name} must be true or false.")
         for key, choices in (
             ("format", ("mat", "h5")),
-            ("infusion", ("none", "prl", "wheel", "wd", "prl-to-sa")),
+            ("infusion", ("none", "prl", "prl-to-sa")),
             ("task", ("prl", "self-admin", "vto")),
             ("ttl_side", ("auto", "A", "C")),
+            ("sa_ttl_side", ("auto", "A", "B", "both")),
         ):
             if getattr(self, key) not in choices:
                 raise ValueError(f"{key} must be one of {', '.join(choices)}.")
-        if not isinstance(self.timestamps_dir, str):
-            raise ValueError("The timestamp folder must be a path.")
         for key in ("exclude_streams", "exclude_epocs"):
             names = getattr(self, key)
             if not isinstance(names, (list, tuple)) or not all(
@@ -68,9 +70,5 @@ class ConversionOptions:
             raise ValueError("Select at least one data category to keep.")
         if not self.epocs and (self.infusion != "none" or self.swap_on_off):
             raise ValueError("Keep epocs to create or adjust TTLs.")
-        if self.infusion == "wd" and not self.timestamps_dir.strip():
-            raise ValueError("Choose a folder with left and right cup timestamp CSVs.")
         if self.split and self.infusion in ("prl", "prl-to-sa") and self.task != "prl":
             raise ValueError("Use the PRL split layout for PRL source events.")
-        if self.split and self.infusion == "wheel":
-            raise ValueError("Infuse Cam1 wheel notes on a single recording after splitting.")

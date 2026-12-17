@@ -8,9 +8,19 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
+import re
 
 
 _TASKS = {"prl", "self-admin", "vto"}
+_PHOTOMETRY = re.compile(r"[x_]?[0-9]{3}([ABC])", re.IGNORECASE)
+
+
+def stream_group(name: str) -> str | None:
+    """Recognize TDT wavelength stores without matching arbitrary suffixes."""
+    match = _PHOTOMETRY.fullmatch(name)
+    return match.group(1).upper() if match else None
+
+
 _SIDE_EPOCS = {
     "prl": {
         "A": {"Pe1_", "St1_", "IL1_", "CL1_"},
@@ -41,9 +51,10 @@ def plan_split(name: str, task: str) -> list[tuple[str, str]]:
     tokens = stem.split("_")
     width = 2 if task == "vto" else 3
     if len(tokens) < 2 * width or any(not token for token in tokens[: 2 * width]):
+        pattern = "ID1_Task1_ID2_Task2" if task == "vto" else "ID1_Task1_Treatment1_ID2_Task2_Treatment2"
         raise ValueError(
-            f"{task} split expects {2 * width} non-empty underscore-separated "
-            "animal, task and treatment fields (VTO omits treatment)."
+            f"Invalid filename for {task.upper()} splitting. Expected {pattern}. "
+            "For a single animal, turn off splitting or use Empty for the unused ID."
         )
     result = [
         (side, "_".join(tokens[start : start + width]))
@@ -89,9 +100,8 @@ def split_recording(data: dict, side: str, task: str, dual_fiber: bool) -> dict:
             )
 
     if not dual_fiber:
-        wavelengths = ("405", "465", "560")
-        other_signals = {f"x{w}{opposite}" for w in wavelengths}.intersection(streams)
-        if other_signals and not any(f"x{w}{side}" in streams for w in wavelengths):
+        other_signals = {name for name in streams if stream_group(name) == opposite}
+        if other_signals and not any(stream_group(name) == side for name in streams):
             raise ValueError(f"No photometry streams for side {side}. Check the filename or mark that ID Empty.")
         for key in other_signals:
             del streams[key]

@@ -6,9 +6,6 @@ owns this dictionary and must supply its own copy of the nested containers.
 
 from __future__ import annotations
 
-import csv
-from pathlib import Path
-
 import numpy as np
 
 
@@ -22,8 +19,8 @@ def _onsets(epocs: dict, name: str) -> np.ndarray:
     return values[np.isfinite(values) & (values != 0)]
 
 
-def _new_epoc(name: str, onsets: np.ndarray, value: int, duration: float = 1) -> dict:
-    return {"name": name, "onset": onsets, "offset": onsets + duration,
+def _new_epoc(name: str, onsets: np.ndarray, value: int) -> dict:
+    return {"name": name, "onset": onsets, "offset": onsets + 1,
             "data": np.full(onsets.shape, value, dtype=float)}
 
 
@@ -86,74 +83,51 @@ def _prl(data: dict, side: str | None, dual_fiber: bool) -> list[str]:
     return warnings
 
 
-def _wheel(epocs: dict) -> None:
-    names = ("onWheel", "offWheel", "runStart", "runStop")
-    notes = (epocs.get("Cam1") or {}).get("notes")
-    if not isinstance(notes, dict) or "index" not in notes or "ts" not in notes:
-        raise MissingEvents("Wheel infusion requires Cam1 notes index and timestamps.")
-    indices = np.asarray(notes["index"]).reshape(-1)
-    timestamps = np.asarray(notes["ts"], dtype=float).reshape(-1)
-    if len(indices) != len(timestamps) or not np.isfinite(timestamps).all():
-        raise MissingEvents("Cam1 notes need one finite timestamp per index.")
-    if not np.isin(indices, [1, 2, 3, 4]).any():
-        raise MissingEvents("No wheel note indices 1–4 were found in Cam1.")
-    additions = {}
-    for code, name in enumerate(names, 1):
-        values = timestamps[indices == code]
-        additions[name] = _new_epoc(name, values, code, .01)
-    _put(epocs, additions)
+_SA_SOURCES = {
+    "A": {"aRw_": "St1_", "aRL_": "IL1_", "aLL_": "CL1_"},
+    "B": {"bRw_": "St2_", "bRL_": "IL2_", "bLL_": "CL2_"},
+}
 
 
-def _wd(epocs: dict, name: str, directory: Path | None) -> None:
-    if directory is None:
-        raise MissingEvents("Cup infusion requires a timestamp CSV directory.")
+def _prl_to_sa(epocs: dict, selection: str) -> list[str]:
+    """Copy complete TTL groups together, preserving existing source events."""
+    sides = ("A", "B") if selection in ("auto", "both") else (selection,)
     additions = {}
-    for label, suffix, start, stop in (("lApp", "leftCup", "LeftStart", "LeftStop"),
-                                       ("rApp", "rightCup", "RightStart", "RightStop")):
-        path = directory / f"{name}_{suffix}.csv"
-        try:
-            with path.open(encoding="utf-8-sig", newline="") as stream:
-                reader = csv.DictReader(stream)
-                if not {start, stop}.issubset(reader.fieldnames or ()):
-                    raise MissingEvents(f"Missing required columns in {path.name}.")
-                rows = list(reader)
-                onset = np.array([float(row[start]) for row in rows])
-                offset = np.array([float(row[stop]) for row in rows])
-                if not np.all(np.isfinite(onset) & np.isfinite(offset) & (onset <= offset)):
-                    raise MissingEvents(f"Invalid start or stop time in {path.name}.")
-                additions[label] = {"onset": onset, "offset": offset}
-        except OSError as exc:
-            raise MissingEvents(f"Cannot read timestamp file {path.name}: {exc}") from exc
-        except (TypeError, ValueError) as exc:
-            if isinstance(exc, MissingEvents):
-                raise
-            raise MissingEvents(f"Invalid cup timestamp in {path.name}: {exc}") from exc
+    warnings = []
+    for side in sides:
+        mapping = _SA_SOURCES[side]
+        missing = [name for name in mapping.values() if name not in epocs]
+        if missing:
+            reason = f"PRL to self-administration side {side} needs " + ", ".join(missing)
+            if selection != "auto":
+                raise MissingEvents(reason)
+            if len(missing) < len(mapping):
+                warnings.append(reason)
+            continue
+        for target, source in mapping.items():
+            additions[target] = {**epocs[source], "name": target}
+    if not additions:
+        raise MissingEvents("PRL to self-administration needs St1_, IL1_, CL1_ or St2_, IL2_, CL2_.")
+    # Check all targets for collisions before adding either group.
     _put(epocs, additions)
+    return warnings
 
 
 def transform_events(data: dict, *, infusion: str, swap_on_off: bool, side: str | None,
-                     dual_fiber: bool, name: str, timestamps_dir: Path | None) -> list[str]:
+                     dual_fiber: bool, sa_ttl_side: str = "auto") -> list[str]:
     """Derive requested epocs in-place and return user-visible warnings."""
     if side not in (None, "A", "C"):
         raise ValueError("side must be A, C or None")
-    if infusion not in ("none", "prl", "wheel", "wd", "prl-to-sa"):
+    if infusion not in ("none", "prl", "prl-to-sa"):
         raise ValueError(f"Unsupported infusion: {infusion}")
     epocs = data.setdefault("epocs", {})
     warnings = []
     if infusion == "prl":
         warnings = _prl(data, side, dual_fiber)
-    elif infusion == "wheel":
-        _wheel(epocs)
-    elif infusion == "wd":
-        _wd(epocs, name, timestamps_dir)
     elif infusion == "prl-to-sa":
-        if side == "C":
-            raise MissingEvents("The MATLAB PRL-to-SA script supports TTL side A only.")
-        mapping = {"aRw_": "St1_", "aRL_": "IL1_", "aLL_": "CL1_"}
-        missing = [source for source in mapping.values() if source not in epocs]
-        if missing:
-            raise MissingEvents("PRL-to-SA needs " + ", ".join(missing))
-        _put(epocs, {target: {**epocs[source], "name": target} for target, source in mapping.items()})
+        # In a split recording the second fiber is C but its TTL group is B.
+        selection = {"A": "A", "C": "B"}.get(side, sa_ttl_side)
+        warnings = _prl_to_sa(epocs, selection)
     if swap_on_off:
         groups = (("IL1_", ("St1_", "CL1_", "IL1_")), ("aRL_", ("aRw_", "aRL_", "aLL_")),
                   ("IL2_", ("St2_", "CL2_", "IL2_")), ("bRL_", ("bRw_", "bRL_", "bLL_")))

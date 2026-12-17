@@ -18,7 +18,7 @@ from photon_cruncher.io.loader import TDT_BLOCK_EXTENSIONS, is_tdt_block_path
 from .events import MissingEvents, transform_events
 from .options import ConversionOptions
 from .recordings import read_recording, write_recording
-from .split import plan_split, split_recording
+from .split import plan_split, split_recording, stream_group
 
 _RECORDINGS = {".mat", ".h5", ".hdf5"}
 
@@ -81,8 +81,15 @@ def _publish(path: Path, data: dict, format: str, cancel: Callable[[], bool]) ->
     return True
 
 
-def _prepare(raw, source, side, stem, options):
+def _prepare(raw, source, side, options):
     data = split_recording(raw, side, options.task, options.dual_fiber) if side else raw
+    # Apply channel selection before PRL auto-detection. TTL groups remain
+    # independent of stream selection, including when only A signals are kept.
+    streams = data.get("streams", {})
+    keep = {"A": options.streams_a, "B": options.streams_b, "C": options.streams_c}
+    filtered = {key for key in streams if not keep.get(stream_group(key), True)}
+    for key in filtered:
+        del streams[key]
     ttl_side = side
     if not side and options.infusion == "prl" and options.ttl_side != "auto":
         ttl_side = options.ttl_side
@@ -90,11 +97,9 @@ def _prepare(raw, source, side, stem, options):
     if options.epocs:
         warnings = transform_events(
             data, infusion=options.infusion, swap_on_off=options.swap_on_off,
-            side=ttl_side, dual_fiber=options.dual_fiber, name=stem,
-            timestamps_dir=Path(options.timestamps_dir).expanduser() if options.timestamps_dir else None,
+            side=ttl_side, dual_fiber=options.dual_fiber, sa_ttl_side=options.sa_ttl_side,
         )
-    # Derive before filtering so a camera or raw event can supply timestamps
-    # without forcing users to keep that store in the output.
+    # Source epocs may be excluded after supplying timestamps for new events.
     excluded = {"streams": set(options.exclude_streams), "epocs": set(options.exclude_epocs)}
     if options.remove_fi:
         excluded["streams"].update(("Fi1r", "Fi1d", "Fi2r", "Fi2d"))
@@ -108,6 +113,10 @@ def _prepare(raw, source, side, stem, options):
         dropped = names.intersection(stores)
         for name in dropped:
             del stores[name]
+        if category == "streams":
+            dropped.update(filtered)
+            if filtered and not any(stream_group(key) for key in stores):
+                warnings.append("No photometry channels remain after filtering. Check the stream selections.")
         if side:
             dropped.update(raw.get(category, {}).keys() - stores.keys())
         removed[category] = sorted(dropped)
@@ -183,7 +192,7 @@ def convert_sources(
             if os.path.lexists(path):
                 results["skipped"].append({**entry, "reason": f"Already exists: {path.name}"})
             else:
-                pending.append((entry, path, stem))
+                pending.append((entry, path))
         if not pending or cancel_requested():
             continue
         try:
@@ -192,13 +201,13 @@ def convert_sources(
         except Exception as exc:
             results["errors"].append({"source": str(source), "reason": str(exc)})
             continue
-        for entry, path, stem in pending:
+        for entry, path in pending:
             if cancel_requested():
                 break
             try:
                 if progress_callback:
                     progress_callback(index, len(plans), f"Writing {path.name}")
-                data, warnings = _prepare(raw, source, entry["side"], stem, options)
+                data, warnings = _prepare(raw, source, entry["side"], options)
                 if path.parent.is_symlink():
                     raise ValueError("Choose a destination without redirected output subfolders.")
                 path.parent.mkdir(exist_ok=True)

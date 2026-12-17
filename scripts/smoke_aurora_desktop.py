@@ -161,14 +161,31 @@ def main(output: Path) -> None:
                 const format = document.getElementById('convertFormat');
                 format.value = 'h5';
                 format.dispatchEvent(new Event('change'));
+                document.getElementById('convertAOnly').click();
+                document.getElementById('convertSplit').click();
                 document.getElementById('convertStart').click();
             })()""")
+            wait_until(
+                lambda: javascript("document.getElementById('convertStatus').textContent === 'Failed'"),
+                "filename failure",
+            )
+            assert javascript("document.getElementById('convertProgress').classList.contains('has-error')")
+            assert javascript("document.getElementById('convertError').textContent.includes('ID1_Task1')")
+            assert not javascript("document.getElementById('convertPct').textContent")
+            assert not (destination / "synthetic.h5").exists()
+            capture("conversion-error.png")
+            javascript("document.getElementById('convertSplit').click()")
+            javascript("document.getElementById('convertStart').click()")
             wait_until(
                 lambda: javascript("!!document.querySelector('#convertResults button')"),
                 "H5 output available in Align",
             )
             assert (destination / "synthetic.h5").is_file()
-            assert preferences.load_preferences()["output_dir"] == str(destination)
+            assert not javascript("document.getElementById('convertProgress').classList.contains('has-error')")
+            assert javascript("document.getElementById('convertPct').textContent === '100%'")
+            saved = preferences.load_preferences()
+            assert saved["output_dir"] == str(destination)
+            assert [saved["options"][f"streams_{key}"] for key in "abc"] == [True, False, False]
             assert not inspect()["scroll"]
             capture("conversion.png")
             print(f"Desktop smoke passed: {state}")

@@ -1069,6 +1069,26 @@ code { font-family: var(--mono); font-size: 11px; color: var(--cyan-2); }
 #convertReport { grid-column: 1 / -1; }
 #convertDetail, #convertNameHint { overflow-wrap: anywhere; }
 .convert-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 12px; }
+.convert-channels {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 18px;
+  margin: 8px 0; padding: 5px 12px; border-radius: 8px; background: var(--panel-solid);
+}
+.convert-channels .check { gap: 5px; }
+#convertAOnly { margin-left: auto; }
+#convertAOnly:disabled { opacity: .5; cursor: default; }
+#convertProgress.has-error {
+  border-color: #fd737a99;
+  background: linear-gradient(#ff51550d, #ff51550d), var(--panel);
+}
+#convertProgress.has-error #convertStatus, .convert-results tr.has-error td:first-child {
+  color: #ff989d; font-weight: 700;
+}
+#convertProgress.has-error .progress {
+  border-color: #ff737966;
+  background: repeating-linear-gradient(120deg, #bf404b 0 8px, #da535b 8px 16px);
+}
+#convertProgress.has-error .progress-bar { background: #ff7379; box-shadow: none; transition: none; }
+#convertError { color: #ffb2b6; overflow-wrap: anywhere; }
 .convert-source-list { display: flex; flex-direction: column; gap: 5px; max-height: 190px; overflow: auto; }
 .convert-source-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; background: var(--panel-solid); border-radius: 8px; }
 .convert-source-row span { overflow-wrap: anywhere; min-width: 0; }

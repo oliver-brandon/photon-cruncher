@@ -1,5 +1,6 @@
 """Native settings-backed conversion preferences."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -47,6 +48,33 @@ class ConversionPreferencesTests(unittest.TestCase):
         self.assertEqual(list(state["presets"]), ["Two"])
         with self.assertRaises(ValueError):
             preferences.delete_preset("One")
+
+    def test_old_presets_and_active_controls_survive_removal_of_event_creators(self):
+        settings = QSettings(self.path, QSettings.Format.IniFormat)
+        legacy = {"infusion": "wd", "timestamps_dir": "old", "format": "h5"}
+        settings.setValue("conversion/preferences_v1", json.dumps({
+            "options": legacy, "selected": "Older", "output_dir": "Exports",
+            "presets": {"Older": legacy, "Other": {"infusion": "wheel"},
+                        "Current": {"infusion": "prl", "timestamps_dir": ""}},
+        }))
+        settings.sync()
+        state = preferences.load_preferences()
+        self.assertEqual(state["options"]["format"], "h5")
+        self.assertEqual(state["options"]["infusion"], "none")
+        self.assertEqual(state["presets"]["Other"]["infusion"], "none")
+        self.assertEqual(state["presets"]["Current"]["infusion"], "prl")
+        self.assertEqual(state["selected"], "Older")
+        self.assertNotIn("timestamps_dir", state["options"])
+        self.assertTrue(all(state["options"][f"streams_{group}"] for group in "abc"))
+        preferences.save_preferences({"save_preset": "A only", "options": {
+            "streams_b": False, "streams_c": False, "infusion": "prl-to-sa", "sa_ttl_side": "both",
+        }})
+        restored = preferences.load_preferences()
+        self.assertEqual(restored["options"], restored["presets"]["A only"])
+        self.assertFalse(restored["options"]["streams_b"])
+        self.assertFalse(restored["options"]["streams_c"])
+        self.assertEqual(restored["options"]["sa_ttl_side"], "both")
+        self.assertEqual(restored["output_dir"], "Exports")
 
     def test_invalid_names_and_corruption_are_not_silently_replaced(self):
         for name in ("", "Custom", "newline\nname"):

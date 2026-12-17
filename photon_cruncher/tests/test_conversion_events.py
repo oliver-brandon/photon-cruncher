@@ -1,13 +1,11 @@
-import tempfile
 import unittest
-from pathlib import Path
 
 import numpy as np
 from photon_cruncher.conversion.events import MissingEvents, transform_events
 
 
 def apply(data, infusion, **overrides):
-    settings = dict(swap_on_off=False, side=None, dual_fiber=False, name="mouse", timestamps_dir=None)
+    settings = dict(swap_on_off=False, side=None, dual_fiber=False)
     settings.update(overrides)
     return transform_events(data, infusion=infusion, **settings)
 
@@ -46,16 +44,39 @@ class EventConversionTests(unittest.TestCase):
         np.testing.assert_array_equal(data["epocs"]["aLL_"]["onset"], [3])
         self.assertIsNot(data["epocs"]["aLL_"], data["epocs"]["CL1_"])
 
-    def test_wheel_and_cup(self):
-        data = {"epocs": {"Cam1": {"notes": {"index": [1, 4], "ts": [3, 4]}}}}
-        apply(data, "wheel")
-        np.testing.assert_allclose(data["epocs"]["runStop"]["offset"], [4.01])
-        with tempfile.TemporaryDirectory() as t:
-            p = Path(t)
-            (p / "mouse_leftCup.csv").write_text("LeftStart,LeftStop\n1,2\n")
-            (p / "mouse_rightCup.csv").write_text("RightStart,RightStop\n3,4\n")
-            apply(data, "wd", timestamps_dir=p)
-            np.testing.assert_array_equal(data["epocs"]["rApp"]["onset"], [3])
+    def test_self_administration_auto_both_or_one_ttl_group(self):
+        for selection, expected in (("auto", "ab"), ("both", "ab"), ("A", "a"), ("B", "b")):
+            with self.subTest(selection=selection):
+                epocs = {"St1_": ev(1), "IL1_": ev(2), "CL1_": ev(3),
+                         "St2_": ev(4), "IL2_": ev(5), "CL2_": ev(6)}
+                apply({"epocs": epocs}, "prl-to-sa", sa_ttl_side=selection)
+                for prefix, number in (("a", "1"), ("b", "2")):
+                    for target, source in (("Rw", "St"), ("RL", "IL"), ("LL", "CL")):
+                        key = prefix + target + "_"
+                        if prefix not in expected:
+                            self.assertNotIn(key, epocs)
+                            continue
+                        self.assertEqual(epocs[key]["name"], key)
+                        for field in ("onset", "offset"):
+                            np.testing.assert_array_equal(epocs[key][field], epocs[source + number + "_"][field])
+
+    def test_self_administration_b_only_partial_and_collision(self):
+        epocs = {"St2_": ev(4), "IL2_": ev(5), "CL2_": ev(6)}
+        with self.assertRaisesRegex(MissingEvents, "side A"):
+            apply({"epocs": epocs}, "prl-to-sa", sa_ttl_side="both")
+        self.assertNotIn("bRw_", epocs)
+        apply({"epocs": epocs}, "prl-to-sa")
+        self.assertIn("bRw_", epocs)
+        self.assertNotIn("aRw_", epocs)
+        epocs.update({"St1_": ev(1), "IL1_": ev(2), "CL1_": ev(3)})
+        with self.assertRaisesRegex(MissingEvents, "already exist"):
+            apply({"epocs": epocs}, "prl-to-sa")
+        self.assertNotIn("aRw_", epocs)
+        partial = {"St1_": ev(1), "IL1_": ev(2), "CL1_": ev(3), "St2_": ev(4)}
+        warnings = apply({"epocs": partial}, "prl-to-sa")
+        self.assertIn("IL2_", warnings[0])
+        self.assertIn("aRw_", partial)
+        self.assertNotIn("bRw_", partial)
 
     def test_swap_preserves_original_reference_and_errors_on_missing(self):
         original = ev(1)

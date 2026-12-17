@@ -4,11 +4,13 @@
   const $ = (id) => document.getElementById(id);
   const fields = {
     format: "convertFormat", streams: "convertStreams", epocs: "convertEpocs",
+    streams_a: "convertStreamsA", streams_b: "convertStreamsB", streams_c: "convertStreamsC",
     scalars: "convertScalars", snips: "convertSnips", remove_fi: "convertRemoveFi",
     remove_cameras: "convertRemoveCameras", remove_tick: "convertRemoveTick",
     exclude_streams: "convertExcludeStreams", exclude_epocs: "convertExcludeEpocs",
     split: "convertSplit", task: "convertTask", dual_fiber: "convertDual",
-    infusion: "convertInfusion", ttl_side: "convertTtlSide", swap_on_off: "convertSwap", timestamps_dir: "convertTimestamps",
+    infusion: "convertInfusion", ttl_side: "convertTtlSide", swap_on_off: "convertSwap",
+    sa_ttl_side: "convertSaTtlSide",
   };
   const arrays = new Set(["exclude_streams", "exclude_epocs"]);
   const paths = [];
@@ -27,9 +29,9 @@
   }
 
   function report(error) {
-    $("convertStatus").textContent = "Error";
-    $("convertDetail").textContent = error.message || String(error);
-    window.Aurora.toast($("convertDetail").textContent);
+    const message = error.message || String(error);
+    displayJob({ status: "failed", error: message });
+    window.Aurora.toast(message);
   }
 
   function readOptions() {
@@ -50,11 +52,13 @@
       ? "ID1_Task1_ID2_Task2  ·  Use Empty for an unused ID."
       : "ID1_Task1_Treatment1_ID2_Task2_Treatment2  ·  Use Empty for an unused ID.";
     $("convertFiberHint").hidden = !split;
-    $("convertFiberHint").textContent = $("convertDual").checked
-      ? "Each file keeps both fibers and its own task events."
-      : "Each animal keeps its own photometry signals and task events.";
+    $("convertFiberHint").textContent = $("convertInfusion").value === "prl-to-sa"
+      ? "The first animal gets A TTLs and the second gets B TTLs."
+      : $("convertDual").checked
+        ? "Each file keeps the selected fibers and its own task events."
+        : "Each animal keeps its own selected signals and task events.";
     $("convertTtlSideField").hidden = $("convertInfusion").value !== "prl" || split;
-    $("convertTimestampsField").hidden = $("convertInfusion").value !== "wd";
+    $("convertSaTtlSideField").hidden = $("convertInfusion").value !== "prl-to-sa" || split;
     $("convertPresetDelete").disabled = busy || !selected;
     $("convertStart").disabled = busy || !paths.length || !$("convertOutput").value.trim();
     $("convertStart").textContent = busy ? "Converting…" : "Convert";
@@ -69,9 +73,10 @@
     $("convertPreset").disabled = busy;
     $("convertPresetSave").disabled = busy;
     $("convertChooseOutput").disabled = busy;
-    $("convertChooseTimestamps").disabled = busy;
     for (const id of Object.values(fields)) $(id).disabled = busy;
-    for (const id of ["convertRemoveFi", "convertExcludeStreams"]) $(id).disabled = busy || !$("convertStreams").checked;
+    for (const id of ["convertStreamsA", "convertStreamsB", "convertStreamsC", "convertAOnly", "convertRemoveFi", "convertExcludeStreams"]) {
+      $(id).disabled = busy || !$("convertStreams").checked;
+    }
     for (const id of ["convertRemoveCameras", "convertRemoveTick", "convertExcludeEpocs"]) $(id).disabled = busy || !$("convertEpocs").checked;
   }
 
@@ -142,13 +147,11 @@
     renderSources();
   }
 
-  async function choose(id) {
-    const chosen = await window.Aurora.bridgeCall("chooseConversionFolder", $(id).value || "");
+  async function chooseOutput() {
+    const chosen = await window.Aurora.bridgeCall("chooseConversionFolder", $("convertOutput").value);
     if (chosen) {
-      $(id).value = chosen;
-      if (id !== "convertOutput") selected = "";
+      $("convertOutput").value = chosen;
       updateDependencies();
-      renderPresets();
       await save();
     }
   }
@@ -158,9 +161,9 @@
     const tbody = $("convertResults");
     tbody.replaceChildren();
     const rows = [
+      ...(result.errors || []).map((item) => ({ status: "Failed", ...item })),
       ...(result.converted || []).map((item) => ({ status: "Converted", ...item })),
       ...(result.skipped || []).map((item) => ({ status: "Skipped", ...item })),
-      ...(result.errors || []).map((item) => ({ status: "Failed", ...item })),
     ];
     if (!rows.length) {
       const row = tbody.insertRow();
@@ -172,6 +175,7 @@
     }
     for (const item of rows) {
       const row = tbody.insertRow();
+      row.classList.toggle("has-error", item.status === "Failed");
       row.insertCell().textContent = item.status;
       row.insertCell().textContent = item.source || "";
       const detail = row.insertCell();
@@ -193,28 +197,28 @@
   }
 
   function displayJob(job) {
+    const failed = job.status === "failed" || job.status === "partial";
+    $("convertProgress").classList.toggle("has-error", failed);
     $("convertStatus").textContent = job.status[0].toUpperCase() + job.status.slice(1);
-    $("convertDetail").textContent = job.error || job.detail || "";
+    $("convertDetail").textContent = job.detail || "";
+    const first = job.result?.errors?.[0];
+    const file = first?.source?.split(/[\\/]/).pop();
+    $("convertError").hidden = !failed;
+    $("convertError").textContent = failed ? [file, job.error].filter(Boolean).join(" — ") : "";
     const progress = Math.max(0, Math.min(100, Number(job.progress) || 0));
-    $("convertPct").textContent = Math.round(progress) + "%";
+    $("convertPct").textContent = failed || job.status === "skipped" ? "" : Math.round(progress) + "%";
     $("convertBar").style.width = progress + "%";
-    if (job.result) {
-      const { converted, skipped, errors } = job.result;
-      $("convertDetail").textContent = `${converted.length} converted · ${skipped.length} skipped · ${errors.length} failed`;
-      if (job.status === "completed" && errors.length) {
-        $("convertStatus").textContent = converted.length ? "Partial" : "Failed";
-      }
-      renderResults(job.result);
-    }
+    if (job.result) renderResults(job.result);
   }
 
   async function watch(id) {
     while (jobId === id) {
       const { job } = await request("conversionStatus", id);
       displayJob(job);
-      if (["completed", "failed", "cancelled"].includes(job.status)) {
-        if (window.Aurora.state.view === "convert" && job.result) {
-          $("convertReport").scrollIntoView({ block: "nearest" });
+      if (["completed", "failed", "partial", "skipped", "cancelled"].includes(job.status)) {
+        if (window.Aurora.state.view === "convert") {
+          const target = job.error || !job.result ? "convertProgress" : "convertReport";
+          $(target).scrollIntoView({ block: "nearest" });
         }
         return;
       }
@@ -226,6 +230,7 @@
     if (busy || (!resumeId && (!paths.length || !$("convertOutput").value.trim()))) return;
     busy = true;
     $("convertReport").hidden = true;
+    displayJob({ status: "queued" });
     renderSources();
     try {
       jobId = resumeId;
@@ -252,8 +257,13 @@
     $("convertAddTank").addEventListener("click", () => add("selectConversionFolders").catch(report));
     $("convertAddFiles").addEventListener("click", () => add("selectConversionFiles").catch(report));
     $("convertClear").addEventListener("click", () => { paths.length = 0; renderSources(); });
-    $("convertChooseOutput").addEventListener("click", () => choose("convertOutput").catch(report));
-    $("convertChooseTimestamps").addEventListener("click", () => choose("convertTimestamps").catch(report));
+    $("convertChooseOutput").addEventListener("click", () => chooseOutput().catch(report));
+    $("convertAOnly").addEventListener("click", () => {
+      $("convertStreamsA").checked = true;
+      $("convertStreamsB").checked = false;
+      $("convertStreamsC").checked = false;
+      $("convertStreamsA").dispatchEvent(new Event("change"));
+    });
     $("convertStart").addEventListener("click", () => start().catch(report));
     $("convertCancel").addEventListener("click", () => {
       if (jobId) request("cancelConversion", jobId).then(({ job }) => displayJob(job)).catch(report);

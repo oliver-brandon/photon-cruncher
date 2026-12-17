@@ -127,9 +127,7 @@ class BatchJobManager:
                     job.status = "cancelled"
                     job.detail = f"{self._label.capitalize()} cancelled"
                 else:
-                    job.status = "completed"
-                    job.progress = 100
-                    job.detail = f"{self._label.capitalize()} complete"
+                    self._complete_locked(job, result)
                 job.updated_at = time.time()
         except Exception as exc:  # noqa: BLE001 - job boundary
             with self._lock:
@@ -140,13 +138,18 @@ class BatchJobManager:
         finally:
             job.finished_event.set()
 
+    def _complete_locked(self, job: BatchJob, result: dict[str, Any]) -> None:
+        job.status = "completed"
+        job.progress = 100
+        job.detail = f"{self._label.capitalize()} complete"
+
     def _trim_locked(self) -> None:
         while len(self._jobs) > self._max_jobs:
             candidate = next(
                 (
                     job_id
                     for job_id, job in self._jobs.items()
-                    if job.status in {"completed", "cancelled", "failed"}
+                    if job.status in {"completed", "cancelled", "failed", "partial", "skipped"}
                 ),
                 None,
             )
@@ -166,6 +169,26 @@ class BatchJobManager:
             "created_at": job.created_at,
             "updated_at": job.updated_at,
         }
+
+
+class ConversionJobManager(BatchJobManager):
+    """A finished conversion can still have failed filename or write checks."""
+
+    def __init__(self) -> None:
+        super().__init__(max_jobs=1, label="conversion")
+
+    def _complete_locked(self, job: BatchJob, result: dict[str, Any]) -> None:
+        converted, skipped, errors = (len(result[key]) for key in ("converted", "skipped", "errors"))
+        if errors:
+            job.status = "partial" if converted else "failed"
+            job.progress = 100 * converted // (converted + skipped + errors)
+            job.error = result["errors"][0]["reason"]
+        elif not converted:
+            job.status = "skipped"
+            job.progress = 0
+        else:
+            super()._complete_locked(job, result)
+        job.detail = f"{converted} converted · {skipped} skipped · {errors} failed"
 
 
 BATCH_JOBS = BatchJobManager()

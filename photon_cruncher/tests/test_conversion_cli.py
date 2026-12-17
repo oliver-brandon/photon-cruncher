@@ -13,6 +13,7 @@ from scipy.io import savemat
 
 from photon_cruncher import cli
 from photon_cruncher.conversion import preferences
+from photon_cruncher.conversion.recordings import read_recording
 
 
 class ConversionCliTests(unittest.TestCase):
@@ -49,6 +50,26 @@ class ConversionCliTests(unittest.TestCase):
                                        "--summary-json", str(source))
             self.assertEqual(code, cli.EXIT_INVALID, report)
             self.assertEqual(source.read_bytes(), b"original")
+
+    def test_channel_selection_and_both_ttl_groups(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "single.mat"
+            savemat(source, {"data": {
+                "streams": {f"x465{key}": {"fs": 10, "data": [1, 2]} for key in "ABC"},
+                "epocs": {key: {"onset": [i]} for i, key in enumerate(
+                    ("St1_", "IL1_", "CL1_", "St2_", "IL2_", "CL2_"), 1)},
+            }})
+            code, result = self.invoke(
+                "convert", str(source), "--output-dir", str(root / "out"),
+                "--no-streams-b", "--no-streams-c", "--sa-ttl-side", "both",
+                "--infusion", "prl-to-sa",
+            )
+            self.assertEqual(code, 0, result)
+            recording = read_recording(result["converted"][0]["path"])
+            self.assertEqual(set(recording["streams"]), {"x465A"})
+            self.assertEqual(recording["epocs"]["aRw_"]["onset"], 1)
+            self.assertEqual(recording["epocs"]["bRw_"]["onset"], 4)
 
     def test_invalid_run_options_and_existing_summary_are_safe(self):
         with tempfile.TemporaryDirectory() as tmp:

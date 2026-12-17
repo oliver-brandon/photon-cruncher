@@ -622,6 +622,15 @@
                     <label class="check"><input type="checkbox" id="convertEpocs" checked /><span>Epocs</span></label>
                     <label class="check"><input type="checkbox" id="convertSnips" /><span>Snippets</span></label>
                     <label class="check"><input type="checkbox" id="convertScalars" /><span>Scalars</span></label>
+                  </div>
+                  <div class="convert-channels" role="group" aria-labelledby="convertChannelsLabel">
+                    <span id="convertChannelsLabel" class="quiet">Keep stream channels</span>
+                    <label class="check"><input type="checkbox" id="convertStreamsA" checked />A</label>
+                    <label class="check"><input type="checkbox" id="convertStreamsB" checked />B</label>
+                    <label class="check"><input type="checkbox" id="convertStreamsC" checked />C</label>
+                    <button type="button" id="convertAOnly" class="text-btn">A only</button>
+                  </div>
+                  <div class="convert-options">
                     <label class="check"><input type="checkbox" id="convertRemoveFi" checked /><span>Remove Fi1r/Fi1d and Fi2r/Fi2d</span></label>
                     <label class="check"><input type="checkbox" id="convertRemoveCameras" /><span>Remove camera epocs</span></label>
                     <label class="check"><input type="checkbox" id="convertRemoveTick" /><span>Remove Tick epoc</span></label>
@@ -650,19 +659,25 @@
                   <label class="check"><input type="checkbox" id="convertDual" /><span>Dual-fiber recording</span></label>
                   <p class="quiet" id="convertFiberHint" hidden></p>
                   <label class="field"><span>Create task events</span>
-                    <select id="convertInfusion"><option value="none">Do not create events</option><option value="prl">PRL events</option><option value="wheel">Wheel events</option><option value="wd">WD cup events from CSV</option><option value="prl-to-sa">PRL to self-administration (A only)</option></select>
+                    <select id="convertInfusion"><option value="none">Do not create events</option><option value="prl">PRL events</option><option value="prl-to-sa">PRL to self-administration</option></select>
                   </label>
                   <label class="field" id="convertTtlSideField"><span>PRL TTL side</span>
                     <select id="convertTtlSide"><option value="auto">Auto-detect</option><option value="A">Side A (St1_/CL1_/IL1_/Pe1_)</option><option value="C">Side C (St2_/CL2_/IL2_/Pe2_)</option></select>
                   </label>
-                  <label class="field" id="convertTimestampsField"><span>Timestamp CSV folder</span>
-                    <div class="path-row"><input type="text" id="convertTimestamps" placeholder="Choose timestamp folder" /><button class="btn" type="button" id="convertChooseTimestamps">Choose folder…</button></div>
+                  <label class="field" id="convertSaTtlSideField" hidden><span>Self-administration TTLs</span>
+                    <select id="convertSaTtlSide">
+                      <option value="auto">All available sides</option>
+                      <option value="both">A and B (require both)</option>
+                      <option value="A">A only (St1_ / IL1_ / CL1_)</option>
+                      <option value="B">B only (St2_ / IL2_ / CL2_)</option>
+                    </select>
                   </label>
                 </div>
-                <div class="card">
+                <div class="card" id="convertProgress">
                   <div class="card-title">Progress</div>
                   <div class="field-label-row"><span class="chip" id="convertStatus" role="status" aria-live="polite">Ready</span><span class="quiet" id="convertDetail"></span><strong id="convertPct">0%</strong></div>
                   <div class="progress"><div class="progress-bar" id="convertBar" style="width:0%"></div></div>
+                  <div id="convertError" role="alert" hidden></div>
                 </div>
               </div>
               <div class="card" id="convertReport" hidden>

@@ -9,14 +9,16 @@
 3. Select the stores to keep and any splitting or TTL options. Use **Save
    preset…** to name these settings. Choose that name later in the dropdown
    or pass it to the CLI. Edits become **Custom** until saved.
-4. Click **Convert**. Check the results for skipped files, warnings, and
-   failures. **Open in Align** opens a new recording for analysis. A
+4. Click **Convert**. A red progress bar marks failed or partially successful
+   runs. Check the first error for the filename and the expected naming
+   pattern, then see **Results** for each file. **Open in Align** opens a new recording for analysis. A
    photometry analysis needs usable signal streams and event timestamps.
 
 Aurora remembers the controls and last destination between launches. Presets
 belong to the local user account and are shared with the CLI on that computer.
 Switching presets leaves the destination alone. The input list resets when you
-close the app.
+close the app. Older presets keep their settings. Any retired event creator
+is reset to **Do not create events**.
 
 ## Formats and defaults
 
@@ -33,6 +35,11 @@ close the app.
   Snippets, scalars, splitting, dual-fiber mode, and TTL changes start off.
   Additional exclusions use exact, comma-separated store names. At least one
   category must remain. TTL operations require epocs.
+- **Keep stream channels** starts with A, B and C checked. **A only** unchecks
+  B and C in one click. These controls filter three-digit wavelength stores
+  such as `x405A`, `x465B` and `x560C`. They leave auxiliary stores and epocs
+  alone. You can still exclude individual stream or epoc names. For a single
+  animal recorded on A, leave splitting off and choose **A only**.
 
 Source files stay untouched. Existing outputs are skipped. When different
 inputs in a batch would produce the same filename, each gets a separate
@@ -53,17 +60,19 @@ are preserved. Use `Empty` for an unused ID, as in `001_PRL_VEH_Empty_NA_NA`.
 | VTO | `ID1_Task1_ID2_Task2` | `ID1_Task1`, `ID2_Task2` |
 
 Each animal keeps its own recognized task events. VTO also separates
-`Cam1` and `Cam2`. Single-fiber mode removes the opposite animal's 405, 465
-and 560 signals. **Dual-fiber recording** retains both signal banks. Other
-stores are shared unless excluded. Check any custom store names before use.
+`Cam1` and `Cam2`. Single-fiber mode removes the opposite animal's wavelength
+streams. **Dual-fiber recording** retains both signal banks. Channel filters
+apply to both output files, so keep A and C checked for a paired recording
+when both animals need photometry. Other stores are shared unless excluded.
 Split before adding PRL events. An unlabelled `levers` epoc alongside the
 other animal's PRL events makes the split ambiguous.
 
 ## Task events
 
-Conversion splits first, creates the requested events, applies **Use TTL
-offsets as onsets**, then removes excluded stores. This lets you derive wheel
-events before removing the camera epocs, for example.
+Conversion splits first, applies the A/B/C channel filters, creates events,
+applies **Use TTL offsets as onsets**, then removes individually excluded
+stores. This lets you use a source epoc to create a new event and exclude
+the original epoc from the saved recording.
 
 - **PRL** uses `St1_`, `CL1_`, `IL1_`, `Pe1_` for A and the corresponding
   `2_` stores for C. On unsplit inputs, auto-detection uses a unique 405
@@ -76,14 +85,12 @@ events before removing the camera epocs, for example.
   include `levers`, plus `cRew`, `cNoRew`, `iRew`, `iNoRew`, `cueCor` and
   `cueInc` suffixed with A or C. Each event gets one code, following the
   current MATLAB helpers. Cue matches use the last strictly preceding cue.
-- **Wheel** reads `Cam1` note indices 1–4 as `onWheel`, `offWheel`, `runStart`
-  and `runStop`. Run this on a single recording after splitting.
-- **WD cup events** reads `<output-stem>_leftCup.csv` and
-  `<output-stem>_rightCup.csv` from the timestamp folder. Use columns
-  `LeftStart` and `LeftStop` for the left cup, `RightStart` and `RightStop`
-  for the right. Times are in seconds.
 - **PRL to self-administration** copies `St1_`, `IL1_`, `CL1_` to `aRw_`,
-  `aRL_`, `aLL_` respectively. The MATLAB mapping covers side A only.
+  `aRL_`, `aLL_` and `St2_`, `IL2_`, `CL2_` to `bRw_`, `bRL_`, `bLL_`,
+  respectively. **All available sides** converts every complete group and
+  warns about incomplete groups. You can select just A, just B or require
+  both groups. When splitting, the first animal gets A TTLs and the second
+  gets B TTLs. The second animal's photometry streams are C.
 - **Use TTL offsets as onsets** copies offsets into the onset field of
   matching PRL and self-administration cue and lever groups. Original offsets
   stay in place. Derived PRL events use the original onset timestamps.
@@ -96,6 +103,10 @@ recording against your protocol before processing a new experiment.
 
 ```bash
 photon-cruncher-cli convert /path/to/tank --output-dir converted --format h5
+
+# Keep A streams while creating both sets of self-administration events
+photon-cruncher-cli convert /path/to/block --output-dir converted \
+  --no-streams-b --no-streams-c --infusion prl-to-sa --sa-ttl-side both
 
 photon-cruncher-cli convert 001_PRL_VEH_002_PRL_DRUG.mat --output-dir converted \
   --split --task prl --infusion prl
